@@ -134,6 +134,7 @@ function race(string $mode, int $room, array $users, int $version, string $runti
 }
 
 $server = null;
+$failed = false;
 try {
     require __DIR__ . '/games.php';
     Database::transaction(static fn(PDO $db) => $db->exec(file_get_contents(BASE_PATH . '/app/Database/schema.sql')));
@@ -243,6 +244,14 @@ try {
         expectStatus($response, 200, 'Connect Four HTTP move');
     }
     expect((int) Room::find($four)['winner_id'] === $id1, 'Connect Four result persisted');
+    $fourDraw = RoomService::create($id1, 2);
+    RoomService::join($fourDraw, $id2);
+    // Reachable 42-ply draw; every intermediate position is sent through RoomService.
+    foreach ([2,0,0,0,0,0,0,1,1,1,1,1,1,2,2,2,2,2,3,3,3,3,3,3,6,4,4,4,4,4,4,5,5,5,5,5,5,6,6,6,6,6] as $ply => $action) {
+        RoomService::move($fourDraw, $ply % 2 ? $id2 : $id1, $action, (int) Room::find($fourDraw)['version']);
+    }
+    expect(Room::find($fourDraw)['reason'] === 'draw', 'reachable Connect Four draw persisted');
+    expect((int) Room::find($fourDraw)['move_count'] === 42, 'Connect Four draw after 42 legal moves');
     $resignRoom = RoomService::create($id1, 2);
     RoomService::join($resignRoom, $id2);
     expectStatus($two->api('/api/rooms/' . $resignRoom . '/resign', ['version' => 1]), 200, 'resign');
@@ -304,6 +313,16 @@ try {
     expectStatus($admin->post('/admin/games/2', ['enabled' => 1]), 303, 'enable game');
     echo "PASS: администрирование, блокировки открытых сессий, доступность игр.\n";
 
+    $bulkUser = User::register('BulkPlayer', 'bulk@example.test', $password);
+    for ($i = 0; $i < 101; $i++) {
+        $bulkRoom = RoomService::create((int) $bulkUser['id'], 1);
+        RoomService::join($bulkRoom, $id2);
+    }
+    AdminService::block($adminId, (int) $bulkUser['id'], true);
+    expect(Room::activeForUser((int) $bulkUser['id']) === [], 'blocking resolves all 101 active rooms without UI limit');
+    expect((int) Statistics::player((int) $bulkUser['id'])['losses'] === 101, 'all blocked games have results');
+    expect(!in_array((int) $bulkUser['id'], array_map('intval', array_column(Statistics::leaderboard(), 'id')), true), 'blocked player excluded from leaderboard');
+
     $otherSession = new Client($base);
     $otherSession->get('/login');
     expectStatus($otherSession->post('/login', ['username' => 'PlayerOne', 'password' => $password]), 303, 'second session for password test');
@@ -329,6 +348,12 @@ try {
     expect(Database::query('SELECT COUNT(*) FROM rooms')->fetchColumn() === $beforeInit, 'reinitialization preserves data');
     expect(Database::query('PRAGMA integrity_check')->fetchColumn() === 'ok', 'SQLite integrity check');
     expect(Database::query('PRAGMA foreign_key_check')->fetchAll() === [], 'foreign keys intact');
+    try {
+        Database::query('INSERT INTO results(room_id, winner_id, reason) VALUES (?, ?, ?)', [$roomId, $id1, 'win']);
+        expect(false, 'duplicate result constraint');
+    } catch (PDOException) {
+        expect(true, 'database rejects duplicate result');
+    }
     echo "PASS: перезапуск PHP, повторная инициализация и целостность SQLite.\n";
 
     stopServer($server);
@@ -342,7 +367,8 @@ try {
     echo "\nPASS: {$assertions} интеграционных проверок. Логи: {$runtime}\n";
 } catch (Throwable $error) {
     fwrite(STDERR, $error . "\nЛоги: {$runtime}\n");
-    exit(1);
+    $failed = true;
 } finally {
     if (is_resource($server)) stopServer($server);
 }
+exit($failed ? 1 : 0);

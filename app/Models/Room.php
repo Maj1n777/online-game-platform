@@ -36,4 +36,10 @@ final class Room
     {
         return Database::query(self::SELECT . ' ORDER BY r.id DESC LIMIT 100')->fetchAll();
     }
+
+    /** Moderation must process every active room, without the UI's 100-row limit. */
+    public static function activeForUser(int $userId): array
+    {
+        return Database::query(self::SELECT . " WHERE (r.host_id = ? OR r.guest_id = ?) AND r.status = 'active'", [$userId, $userId])->fetchAll();
+    }
 }

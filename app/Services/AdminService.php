@@ -31,11 +31,9 @@ final class AdminService
             Database::query('UPDATE users SET blocked = ?, auth_version = auth_version + 1 WHERE id = ?', [(int) $blocked, $targetId]);
             if ($blocked) {
                 Database::query("UPDATE rooms SET status = 'cancelled', finished_at = datetime('now'), version = version + 1 WHERE host_id = ? AND status = 'waiting'", [$targetId]);
-                foreach (Room::current($targetId) as $room) {
-                    if ($room['status'] === 'active') {
-                        $winner = (int) $room['host_id'] === $targetId ? (int) $room['guest_id'] : (int) $room['host_id'];
-                        RoomService::finish($room, $winner, 'blocked');
-                    }
+                foreach (Room::activeForUser($targetId) as $room) {
+                    $winner = (int) $room['host_id'] === $targetId ? (int) $room['guest_id'] : (int) $room['host_id'];
+                    RoomService::finish($room, $winner, 'blocked');
                 }
             }
         });

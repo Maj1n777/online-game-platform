@@ -6,7 +6,6 @@ services:
       - "127.0.0.1:${GAMEHUB_PORT:-8086}:80"
     environment:
       APP_DB: /var/lib/gamehub/gamehub.sqlite
-      APP_ENV: production
     volumes:
       - gamehub_data:/var/lib/gamehub
     restart: unless-stopped
