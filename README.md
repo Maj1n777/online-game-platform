@@ -41,15 +41,21 @@ docs/                Архитектура, БД, API, алгоритмы и о
 
 ## Развёртывание с нуля на Windows
 
-Требуются Git, Docker Desktop с Linux-контейнерами и Docker Compose v2. Первый запуск требует доступа к Docker Hub и пакетам Debian. Запустите Docker Desktop и дождитесь готовности движка.
+Требуются Git, Docker Desktop с Linux-контейнерами и Docker Compose с поддержкой `up --wait`. Проверено: Docker Desktop 4.91.0, Engine 29.8.0, Compose 5.5.1, контекст `desktop-linux`. Первый запуск требует доступа к Docker Hub и пакетам Debian. Запустите Docker Desktop и дождитесь готовности движка.
 
 ```powershell
 git clone <URL-вашего-репозитория>
 cd online-game-platform
-docker version
-docker compose version
+$docker = 'C:\Users\User\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe'
+# Каталог CLI нужен также для docker-credential-desktop.exe; PATH меняется в этой сессии.
+$env:PATH = (Split-Path -Parent $docker) + ';' + $env:PATH
+& $docker version
+& $docker compose version
+& $docker context show
 Get-NetTCPConnection -LocalPort 8086 -ErrorAction SilentlyContinue
 ```
+
+Это фактический путь установки в проверенном окружении. Для другой установки задайте свой путь; если CLI доступен в PATH, можно вызывать `docker` напрямую. Если порт занят локальным PHP-сервером GameHub, завершите его через Ctrl+C в терминале запуска. Не останавливайте неизвестный процесс только ради освобождения порта.
 
 Если последняя команда показала занятый порт, выберите свободный:
 
@@ -61,9 +67,9 @@ Get-NetTCPConnection -LocalPort 8087 -ErrorAction SilentlyContinue
 Запуск:
 
 ```powershell
-docker compose up --build -d
-docker compose ps
-docker compose logs app
+& $docker compose up --build -d --wait --wait-timeout 120
+& $docker compose ps
+& $docker compose logs app
 ```
 
 Откройте [GameHub](http://localhost:8086), либо выбранный альтернативный порт. [Проверка готовности](http://localhost:8086/health) возвращает `{"status":"ok"}`. Схема и две игры создаются автоматически. Пользователей и стандартного пароля администратора нет.
@@ -75,13 +81,13 @@ Compose создаёт отдельный контейнер `app` и отдел
 Остановка:
 
 ```powershell
-docker compose down
+& $docker compose down
 ```
 
 ## Создание администратора
 
 ```powershell
-docker compose exec --user www-data app php bin/create-admin.php
+& $docker compose exec --user www-data app php bin/create-admin.php
 ```
 
 Введите новый логин, email и собственный пароль. Ввод пароля виден в терминале; скрипт не передаёт его аргументом командной строки и не записывает в исходники. Используйте непубличный терминал. Существующий аккаунт не повышается в правах и не перезаписывается. CLI запускается от `www-data` для сохранения владельцев SQLite/WAL.
@@ -130,8 +136,8 @@ php tests/run.php
 В контейнере:
 
 ```powershell
-docker compose exec -T app php tests/run.php
-docker compose exec -T app sh -c 'find app bin public tests -name "*.php" -exec php -l {} \;'
+& $docker compose exec -T app php tests/run.php
+& $docker compose exec -T app sh -c 'find app bin public tests -name ''*.php'' -not -path ''tests/.runtime/*'' -print0 | xargs -r -0 -n1 php -l'
 ```
 
 Синтаксис без Docker:
@@ -146,18 +152,26 @@ Get-ChildItem app,bin,public,tests -Recurse -Filter '*.php' | ForEach-Object {
 Чистая Docker-сборка и проверка сохранности данных:
 
 ```powershell
-powershell -NoProfile -File tests/docker-smoke.ps1
+& .\tests\docker-smoke.ps1 -DockerPath $docker
+# Проверка на основном порту, предварительно убедитесь, что он свободен:
+& .\tests\docker-smoke.ps1 -DockerPath $docker -Port 8086
 # Если тестовый порт занят:
-powershell -NoProfile -File tests/docker-smoke.ps1 -Port 18087
+& .\tests\docker-smoke.ps1 -DockerPath $docker -Port 18087
 ```
 
-Скрипт создаёт случайно названный Compose-проект, запускает тесты, записывает партию, пересоздаёт контейнер и читает данные. В `finally` удаляется только созданный им тестовый проект и его тестовый том. Рабочий `gamehub` и сторонние проекты не затрагиваются.
+Скрипт проверен в PowerShell 7.6.9 (`pwsh`). Запуск `.ps1` в Windows PowerShell 5.1 в этом окружении запрещён ExecutionPolicy; системная политика не изменялась. Основные команды Docker выше выполняются и в Windows PowerShell. Для smoke test используйте оболочку, в которой политикой разрешён запуск локального проверенного скрипта.
+
+Скрипт создаёт случайно названный Compose-проект с новым томом, проверяет config/build/health, выполняет 165 проверок алгоритмов и 119 интеграционных проверок, проверяет синтаксис PHP и запись SQLite от `www-data`. Отдельный HTTP-сценарий обращается к **Apache**: регистрирует двух игроков, проводит победную партию, начинает Connect Four, создаёт администратора через CLI и проверяет его вход.
+
+Затем выполняются **обычный restart** (ID контейнера сохраняется) и **force-recreate** (ID меняется). После каждого сравниваются все строки users/games/rooms/moves/results, статистика, активное поле, очередь, версия и история через HTTP. Именованный том остаётся тем же. В `finally` удаляется только созданный тестовый проект и его тестовый том. Рабочий `gamehub` и сторонние проекты не затрагиваются.
+
+Журналы и JSON-отчёт сохраняются в `tests/.runtime/docker-<дата>-<проект>/`, включая копию результатов полного PHP-набора до удаления контейнера. Персональные данные и рабочая SQLite в тестовый образ не копируются. Сценарий `tests/persistence.php` запускается скриптом только в отдельном тестовом контейнере с явным `GAMEHUB_DISPOSABLE_TEST=1`.
 
 Фактические результаты: [docs/testing.md](docs/testing.md).
 
 ## Известные ограничения
 
-- В среде задания отсутствовал Docker Desktop. PHP-тесты и браузерная проверка выполнены; Docker-сборка, Apache и пересоздание контейнера требуют проверки скриптом выше.
+- Чистое развёртывание Docker/Apache, права SQLite и сохранность после restart/force-recreate **проверены 30.11.2026**. Подробные результаты и оставшиеся проверки браузеров/нагрузки — в [отчёте](docs/testing.md).
 - Один экземпляр, локальный том, небольшая учебная нагрузка; без горизонтального масштабирования. SQLite ждёт блокировку до 5 секунд.
 - Нет таймера хода, автоматического поражения при отключении, чата, ботов, рематча и восстановления пароля по почте. Email — уникальное поле, письма не отправляются.
 - До трёх ожидающих комнат на игрока. Списки открытых/текущих комнат и административные списки показывают до 100 строк. История — по 20 партий. Модерация обрабатывает все активные комнаты независимо от лимита отображения.
