@@ -2,6 +2,8 @@
 use App\Controllers\AuthController;
 use App\Controllers\PageController;
 use App\Controllers\RoomController;
+use App\Controllers\ProfileController;
+use App\Controllers\AdminController;
 
 $router->add('GET', '/', [PageController::class, 'home']);
 $router->add('GET', '/catalog', [PageController::class, 'catalog']);
@@ -20,3 +22,9 @@ $router->add('GET', '/api/rooms/{id}', [RoomController::class, 'state']);
 $router->add('POST', '/api/rooms/{id}/move', [RoomController::class, 'move']);
 $router->add('POST', '/api/rooms/{id}/resign', [RoomController::class, 'resign']);
 $router->add('POST', '/api/rooms/{id}/cancel', [RoomController::class, 'cancel']);
+$router->add('GET', '/dashboard', [ProfileController::class, 'dashboard']);
+$router->add('GET', '/history', [ProfileController::class, 'history']);
+$router->add('GET', '/leaderboard', [ProfileController::class, 'leaderboard']);
+$router->add('GET', '/admin', [AdminController::class, 'index']);
+$router->add('POST', '/admin/users/{id}/block', [AdminController::class, 'block']);
+$router->add('POST', '/admin/games/{id}', [AdminController::class, 'game']);
