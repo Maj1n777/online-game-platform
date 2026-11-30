@@ -30,7 +30,7 @@ final class Statistics
             UNION ALL
             SELECT r.guest_id AS user_id, x.winner_id FROM results x JOIN rooms r ON r.id = x.room_id
         ) SELECT u.id, u.username, COUNT(*) AS played,
-            SUM(p.winner_id = u.id) AS wins,
+            COALESCE(SUM(p.winner_id = u.id), 0) AS wins,
             SUM(p.winner_id IS NULL) AS draws,
             SUM(p.winner_id IS NOT NULL AND p.winner_id <> u.id) AS losses,
             SUM(CASE WHEN p.winner_id = u.id THEN 3 WHEN p.winner_id IS NULL THEN 1 ELSE 0 END) AS points
