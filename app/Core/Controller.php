@@ -62,4 +62,12 @@ abstract class Controller
         }
         throw new HttpException(422, 'Некорректное поле: ' . $key . '.');
     }
+
+    protected function text(array $data, string $key): string
+    {
+        if (!isset($data[$key]) || !is_string($data[$key])) {
+            throw new HttpException(422, 'Заполните поле: ' . $key . '.');
+        }
+        return $data[$key];
+    }
 }
